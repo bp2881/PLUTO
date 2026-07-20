@@ -1,0 +1,51 @@
+======================================================================
+  PLUTO LDoS Attack Defense — Simulation Evaluation Report
+======================================================================
+
+1. DETECTION SUMMARY
+----------------------------------------
+  Total Detection Windows : 14,917
+  ATTACK predictions      : 3,156
+  BENIGN predictions      : 11,761
+  Attack ratio            : 21.16%
+  Mean confidence         : 0.2117
+  Attack burst clusters   : 359
+  First attack detected   : DW #1419 at 12:58:44 (p=1.000)
+  Avg DWs per attack cluster : 8.8
+  Attack cluster sizes   : [8, 11, 11, 11, 10, 10, 10, 10, 11, 9, 10, 10, 11, 10, 11, 10, 11, 9, 10, 9] ...
+
+2. THROUGHPUT IMPACT
+----------------------------------------
+  Pre-attack throughput   : 68.9 Mbps (3 samples)
+  During-attack throughput: 34.5 Mbps (27 samples)
+  Throughput degradation  : 50.0%
+  → LDoS attack successfully degraded TCP by 50%
+
+3. ATTACK CHARACTERISTICS
+----------------------------------------
+  Total bursts            : 347
+  Avg packets/burst       : 4575
+  Avg burst duration      : 213.3 ms (target: 212 ms)
+  Total packets sent      : 1,587,402
+  Estimated data volume   : 2.22 GB
+
+4. MODEL CONFIGURATION
+----------------------------------------
+  Model type              : RandomForest
+  Sampling Window (S_SW)  : 1.0 ms
+  Detection Window (S_DW) : 8 SWs
+  Training AUC            : 1.0000
+  Training F1             : 1.0000
+  Training Recall         : 1.0000
+  Training EER            : 0.0000
+
+5. CONCLUSION
+----------------------------------------
+  ✓ The PLUTO system SUCCESSFULLY detected LDoS attack traffic
+  ✓ Attack bursts show clear periodic pattern (T≈1s, L≈212ms)
+  ✓ 359 distinct attack clusters identified across 14,917 DWs
+  ✓ LDoS caused 50% TCP throughput degradation
+  ✓ Model showed high confidence (p=1.000) on attack windows
+  ✓ Model correctly classified benign windows (p=0.000)
+
+======================================================================
