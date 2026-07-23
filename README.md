@@ -49,7 +49,7 @@ To run the pre-inference component on the P4 data plane, you can convert the tra
 ```
 
 ### 3. Run the Live Mininet Simulation
-Simulate a live network under LDoS attack while the PLUTO defense mechanism runs to intercept and drop malicious bursts. 
+Simulate a live network under LDoS attack while the PLUTO defense mechanism runs to intercept and drop malicious bursts. (Note: The embedded LDoS attack generator dynamically randomizes attack periods `T` and burst durations `L` on the fly to thoroughly test model resilience).
 
 ```bash
 # Clean up any stale Mininet state first
@@ -68,6 +68,12 @@ After the simulation finishes, evaluate the effectiveness of the defense (throug
 .venv/bin/python evaluate.py --monitor /tmp/pluto_monitor.log --iperf /tmp/iperf_h2.log --attacker /tmp/attacker.log --out eval_results/
 ```
 *This parses the simulation logs and generates the MRT CDF (`mrt_cdf.png`), a full timeline, throughput impact plot, and attack pattern analysis.*
+
+**Evaluate Large-Scale Randomized Accuracy:**
+```bash
+.venv/bin/python ryunet_random_sim.py
+```
+*This performs a high-speed simulation against 10,000 synthetic random DWs (both benign noise and varied attack bursts) to calculate the true F1-score without running Mininet.*
 
 **Run Baseline Comparison (PLUTO vs P&F, Whisper, NetBeacon):**
 ```bash
@@ -100,4 +106,5 @@ After the simulation finishes, evaluate the effectiveness of the defense (throug
 - `eval_baselines.py`: Evaluates P&F, Whisper, and NetBeacon baseline models.
 - `eval_function_tool.py`: Validates P4 fixed-point math relative errors.
 - `eval_resources.py`: Extracts and parses hardware resource utilization from P4 code.
+- `ryunet_random_sim.py`: High-speed synthetic simulator for validating accuracy against 10,000 randomized LDoS patterns.
 - `eval_results/`: Output directory containing generated plots, tables, and evaluation reports.
