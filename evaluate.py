@@ -376,6 +376,94 @@ def plot_model_features(dw_records, out_dir):
     print(f"  Saved: {path}")
 
 
+def compute_mrt(iperf_records, attack_start_s=30.0, recovery_pct=0.95):
+    """
+    Compute Mean Recovery Time (MRT) — Fig. 29 from the paper.
+
+    MRT = timestamp throughput returns to baseline - timestamp of attack launch.
+    'Returns to baseline' means throughput >= recovery_pct * pre-attack mean.
+
+    Returns: MRT in seconds, or None if no recovery observed.
+    """
+    if not iperf_records:
+        return None
+
+    pre_bw = [r["bw_mbps"] for r in iperf_records
+              if r["end_s"] <= attack_start_s]
+    if not pre_bw:
+        return None
+
+    baseline = np.mean(pre_bw)
+    threshold = baseline * recovery_pct
+
+    # Find when throughput drops below threshold after attack start
+    drop_time = None
+    for r in iperf_records:
+        if r["start_s"] >= attack_start_s and r["bw_mbps"] < threshold:
+            if drop_time is None:
+                drop_time = r["start_s"]
+            break
+
+    if drop_time is None:
+        return 0.0  # Never dropped → MRT = 0
+
+    # Find when throughput recovers to >= threshold
+    recovery_time = None
+    for r in iperf_records:
+        if r["start_s"] > drop_time and r["bw_mbps"] >= threshold:
+            recovery_time = r["end_s"]
+            break
+
+    if recovery_time:
+        return recovery_time - attack_start_s
+    return None  # Never recovered
+
+
+def plot_mrt_cdf(mrt_values, out_dir):
+    """
+    Plot CDF of Mean Recovery Time values (Fig. 29 style).
+
+    Designed to be called with multiple MRT values from repeated runs
+    (3× per attack-parameter group as specified in the paper).
+    """
+    if not HAS_MPL or not mrt_values:
+        return
+
+    valid_mrts = sorted([m for m in mrt_values if m is not None])
+    if not valid_mrts:
+        return
+
+    fig, ax = plt.subplots(figsize=(10, 6))
+    fig.suptitle("Mean Recovery Time (MRT) CDF", fontsize=14, fontweight="bold")
+
+    # CDF computation
+    n = len(valid_mrts)
+    cdf = np.arange(1, n + 1) / n
+
+    ax.step(valid_mrts, cdf, where="post", color="#e74c3c", linewidth=2,
+            label=f"PLUTO (n={n})")
+    ax.fill_between(valid_mrts, cdf, alpha=0.1, color="#e74c3c",
+                    step="post")
+
+    # Mark median
+    median_mrt = np.median(valid_mrts)
+    ax.axvline(x=median_mrt, color="#3498db", linestyle="--",
+               label=f"Median MRT = {median_mrt:.1f}s")
+
+    ax.set_xlabel("Mean Recovery Time (seconds)")
+    ax.set_ylabel("CDF")
+    ax.legend(loc="lower right")
+    ax.grid(True, alpha=0.3)
+    ax.set_xlim(left=0)
+    ax.set_ylim(-0.05, 1.05)
+
+    plt.tight_layout()
+    path = os.path.join(out_dir, "mrt_cdf.png")
+    plt.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close()
+    print(f"  Saved: {path}")
+
+
 # ─────────────────────────────────────────────────────────────
 # 7. Generate text report
 # ─────────────────────────────────────────────────────────────
@@ -537,6 +625,14 @@ def main():
     plot_throughput(iperf_records, args.attack_start, args.out)
     plot_attack_burst_pattern(attacker_records, args.out)
     plot_model_features(dw_records, args.out)
+
+    # ── MRT analysis ──
+    mrt = compute_mrt(iperf_records, args.attack_start)
+    if mrt is not None:
+        print(f"\n  Mean Recovery Time (MRT): {mrt:.1f} s")
+    else:
+        print("\n  Mean Recovery Time (MRT): N/A (no recovery observed)")
+    plot_mrt_cdf([mrt] if mrt is not None else [], args.out)
 
     # ── Generate report ──
     print()

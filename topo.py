@@ -28,6 +28,7 @@ Usage:
 """
 
 import argparse
+import zlib
 import json
 import os
 import select
@@ -78,20 +79,67 @@ DEFAULT_S_DW      = 32
 # Algorithm 1 — Async-Update Hash Table (AUHT)
 # Flow-based Attacker Filtering  (Section V-C, VI-D)
 # ═══════════════════════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════════════
+# Bloom Filter Blocklist  (Sec. VI-D)
+# Replaces per-flow OVS rules with bounded-memory Bloom filter.
+# 2 × 2^20 1-bit registers, two CRC32-variant hash functions.
+# ═══════════════════════════════════════════════════════════════════════════
+BLOOM_SIZE = 1 << 20            # 2^20 = 1,048,576 entries per register
+BLOOM_SEED_0 = 0x00000000       # CRC32 variant 0 seed
+BLOOM_SEED_1 = 0x9e3779b9       # CRC32 variant 1 seed (golden ratio)
+
+
+class BloomBlocklist:
+    """Blocked Bloom filter matching the P4 implementation (Sec. VI-D)."""
+
+    def __init__(self):
+        self.reg0 = bytearray(BLOOM_SIZE)      # 1-bit register 0
+        self.reg1 = bytearray(BLOOM_SIZE)      # 1-bit register 1
+        self.count = 0                          # number of set flows
+
+    def _hash0(self, key: bytes) -> int:
+        return zlib.crc32(key, BLOOM_SEED_0) % BLOOM_SIZE
+
+    def _hash1(self, key: bytes) -> int:
+        return zlib.crc32(key, BLOOM_SEED_1) % BLOOM_SIZE
+
+    def add(self, src_ip: str):
+        key = src_ip.encode()
+        idx0 = self._hash0(key)
+        idx1 = self._hash1(key)
+        self.reg0[idx0] = 1
+        self.reg1[idx1] = 1
+        self.count += 1
+
+    def test(self, src_ip: str) -> bool:
+        key = src_ip.encode()
+        idx0 = self._hash0(key)
+        idx1 = self._hash1(key)
+        return self.reg0[idx0] == 1 and self.reg1[idx1] == 1
+
+
 class AsyncUpdateHashTable:
     """
     Python equivalent of the P4-based AUHT described in Algorithm 1.
 
-    Per-flow state is tracked in Counting Windows (CW, same size as SW).
+    Per-flow state is tracked in Counting Windows (CW).
     A flow is flagged as LDoS if it shows a *periodic burst pattern*:
       - consecutive null CWs (silence) followed by a burst of bytes
       - the null gap is the same across successive bursts  (isPeriodic)
       - burst bytes exceed a threshold
+
+    Fixed per-paper spec (Sec. V-C):
+      - S_CW  = 40 ms (not tied to S_SW)
+      - BURST_TH = 1500 bytes (not 50000)
+      - Hash key = source IP only (not 5-tuple)
     """
 
-    def __init__(self, s_cw_ms: float, burst_threshold: int = 50_000):
-        self.s_cw_s          = s_cw_ms / 1000.0
-        self.burst_threshold = burst_threshold
+    S_CW_MS   = 40.0       # Counting Window = 40 ms (Sec. V-C)
+    BURST_TH  = 1500       # burst threshold = 1500 bytes (Sec. V-C)
+
+    def __init__(self):
+        self.s_cw_s          = self.S_CW_MS / 1000.0
+        self.burst_threshold = self.BURST_TH
         self.start_time      = time.time()
         self.global_cw_id    = 0
 
@@ -99,49 +147,54 @@ class AsyncUpdateHashTable:
         self.flow_cw_id    = {}        # CW_id^flow[F]
         self.bytes_consec  = {}        # bytes_consec^flow[F]
         self.num_null      = {}        # num_null^flow[F]
-        self.blocklist     = set()
+        self.blocklist     = BloomBlocklist()
 
     # ── helpers ──
     def _sync_global_cw(self, ts: float):
         self.global_cw_id = int((ts - self.start_time) / self.s_cw_s)
 
     # ── per-packet entry point ──
-    def process_packet(self, flow_id, length: int, ts: float):
+    def process_packet(self, src_ip: str, length: int, ts: float):
         """
+        Args:
+            src_ip:  source IP string (hash key — Sec. V-C: src IP only)
+            length:  packet length in bytes
+            ts:      packet timestamp (epoch seconds)
+
         Returns (is_blocked: bool, is_newly_detected: bool).
         """
         self._sync_global_cw(ts)
 
-        if flow_id in self.blocklist:
+        if self.blocklist.test(src_ip):
             return True, False
 
-        if flow_id not in self.flow_cw_id:
-            self.flow_cw_id[flow_id]   = self.global_cw_id
-            self.bytes_consec[flow_id] = length
-            self.num_null[flow_id]     = 0
+        if src_ip not in self.flow_cw_id:
+            self.flow_cw_id[src_ip]   = self.global_cw_id
+            self.bytes_consec[src_ip] = length
+            self.num_null[src_ip]     = 0
             return False, False
 
-        cw_diff = self.global_cw_id - self.flow_cw_id[flow_id]
+        cw_diff = self.global_cw_id - self.flow_cw_id[src_ip]
         is_periodic  = False
         bytes_burst  = 0
 
         if cw_diff <= 1:
             # Same / adjacent CW → still in the burst, accumulate
-            self.bytes_consec[flow_id] += length
+            self.bytes_consec[src_ip] += length
         else:
             # Gap detected → previous burst ended
-            bytes_burst = self.bytes_consec[flow_id]
-            self.bytes_consec[flow_id] = length          # reset
+            bytes_burst = self.bytes_consec[src_ip]
+            self.bytes_consec[src_ip] = length          # reset
 
             # Periodicity check: gap == previous gap?
-            prev_null = self.num_null.get(flow_id, 0)
+            prev_null = self.num_null.get(src_ip, 0)
             is_periodic = (prev_null > 0 and prev_null == cw_diff)
-            self.num_null[flow_id] = cw_diff
+            self.num_null[src_ip] = cw_diff
 
-        self.flow_cw_id[flow_id] = self.global_cw_id
+        self.flow_cw_id[src_ip] = self.global_cw_id
 
         if is_periodic and bytes_burst > self.burst_threshold:
-            self.blocklist.add(flow_id)
+            self.blocklist.add(src_ip)
             return True, True            # newly blocked
 
         return False, False
@@ -274,11 +327,12 @@ class PlutoMonitor(threading.Thread):
                 self.aggr_tb += pkt["length"]
 
             # ── per-flow filtering (only while TPSM active) ──
+            # Paper Sec. V-C: hash key = source IP only (not 5-tuple)
             if self.tpsm_active and self.auht is not None:
                 blocked, newly = self.auht.process_packet(
-                    pkt["flow_id"], pkt["length"], now)
+                    pkt["src_ip"], pkt["length"], now)
                 if newly:
-                    self._install_drop(pkt)
+                    self._install_bloom_drop(pkt)
 
     # ── packet parsing ──
     @staticmethod
@@ -352,25 +406,26 @@ class PlutoMonitor(threading.Thread):
                  "==================\033[0m\n")
             self.tpsm_active = True
             self.tpsm_start  = time.time()
-            self.auht        = AsyncUpdateHashTable(self.s_sw_ms)
+            self.auht        = AsyncUpdateHashTable()   # S_CW=40ms, BURST_TH=1500 (fixed per paper)
 
-    # ── OVS flow-rule blocking ──
-    def _install_drop(self, pkt):
-        fid = pkt["flow_id"]
-        if fid in self.blocked_flows:
+    # ── Bloom-filter blocklist (replaces OVS flow-rule blocking) ──
+    def _install_bloom_drop(self, pkt):
+        """Add source IP to Bloom-filter blocklist (bounded memory, O(1))."""
+        src_ip = pkt["src_ip"]
+        if src_ip in self.blocked_flows:
             return
-        self.blocked_flows.add(fid)
+        self.blocked_flows.add(src_ip)
 
-        proto_str = "udp" if pkt["proto"] == 17 else "tcp"
+        # Also install an OVS rule for immediate effect in the Mininet
+        # software path (the Bloom filter is the authoritative check in P4,
+        # but OVS doesn't have Bloom filters, so we use src-IP-only rules)
         cmd = (f"ovs-ofctl add-flow {self.switch} "
-               f"priority=65000,{proto_str},"
-               f"nw_src={pkt['src_ip']},nw_dst={pkt['dst_ip']},"
-               f"tp_src={pkt['src_port']},tp_dst={pkt['dst_port']},"
+               f"priority=65000,ip,"
+               f"nw_src={src_ip},"
                f"actions=drop")
         os.system(cmd)
-        info(f"\033[1;35m[PLUTO] BLOCKED flow: "
-             f"{pkt['src_ip']}:{pkt['src_port']} → "
-             f"{pkt['dst_ip']}:{pkt['dst_port']} ({proto_str})\033[0m\n")
+        info(f"\033[1;35m[PLUTO] BLOCKED src_ip: "
+             f"{src_ip} (Bloom filter + OVS backup)\033[0m\n")
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -593,13 +648,11 @@ def run_simulation(net, model, s_sw_ms: float, s_dw: int):
     info(f"  Attacker log                : /tmp/attacker.log\n")
     info(f"  Iperf throughput log        : /tmp/iperf_h2.log\n\n")
 
-    # Show blocked flows
+    # Show blocked flows (keyed by source IP only per Sec. V-C)
     if monitor.blocked_flows:
-        info("  Blocked flows:\n")
-        for fid in list(monitor.blocked_flows)[:20]:
-            src_ip, dst_ip, proto, sp, dp = fid
-            pname = "UDP" if proto == 17 else "TCP"
-            info(f"    {src_ip}:{sp} → {dst_ip}:{dp} ({pname})\n")
+        info("  Blocked source IPs:\n")
+        for src_ip in list(monitor.blocked_flows)[:20]:
+            info(f"    {src_ip}\n")
         if len(monitor.blocked_flows) > 20:
             info(f"    … and {len(monitor.blocked_flows) - 20} more\n")
 
