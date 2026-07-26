@@ -32,7 +32,6 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
     roc_auc_score, roc_curve, f1_score, recall_score, confusion_matrix,
 )
-from sklearn.model_selection import train_test_split
 
 warnings.filterwarnings("ignore")
 
@@ -53,8 +52,8 @@ except ImportError:
 # ---------------------------------------------------------------------------
 # Paper's sweep grid (Section VII-B)
 # ---------------------------------------------------------------------------
-S_SW_GRID = [1.0, 1.5, 2.0, 2.5]      # ms
-S_DW_GRID = [8, 16, 32, 64]           # count of SWs per DW (2^3 .. 2^6)
+S_SW_GRID = [1000.0, 1500.0, 2000.0, 2500.0]      # ms (1.0s, 1.5s, 2.0s, 2.5s)
+S_DW_GRID = [8, 16, 32, 64]                       # count of SWs per DW (2^3 .. 2^6)
 
 
 # ---------------------------------------------------------------------------
@@ -68,9 +67,18 @@ def load_and_preprocess(csv_path: str) -> pd.DataFrame:
     if missing:
         raise ValueError(f"CSV is missing required columns: {missing}")
 
+    # If benign (0) and attack (1) timestamps overlap (e.g. from naive CSV concatenation),
+    # offset attack timestamps so benign and attack windows do not collide and overwrite benign labels!
+    b_mask = df["is_attack"] == 0
+    a_mask = df["is_attack"] == 1
+    if b_mask.any() and a_mask.any():
+        if df.loc[a_mask, "Time"].min() < df.loc[b_mask, "Time"].max():
+            offset = df.loc[b_mask, "Time"].max() + 100.0 - df.loc[a_mask, "Time"].min()
+            df.loc[a_mask, "Time"] += offset
+
     df = df.sort_values("Time").reset_index(drop=True)
 
-    # Time assumed to be seconds (as in your sample: 0.000000000) -> ms
+    # Time assumed to be seconds -> ms
     df["time_ms"] = df["Time"].astype(float) * 1000.0
 
     df["is_tcp"] = df["Protocol"].astype(str).str.upper() == "TCP"
@@ -246,8 +254,8 @@ def train_and_eval(dw_df: pd.DataFrame, s_sw: float, s_dw: int) -> list[dict]:
         tn, fp, fn, tp = confusion_matrix(y_test, preds, labels=[0, 1]).ravel()
 
         print(f"\n  [{name}] S_SW={s_sw}ms S_DW={s_dw}  Confusion Matrix "
-              f"(rows=actual, cols=predicted)")
-        print(f"                 pred_benign  pred_attack")
+              "(rows=actual, cols=predicted)")
+        print("                 pred_benign  pred_attack")
         print(f"    actual_benign     {tn:>8d}     {fp:>8d}")
         print(f"    actual_attack     {fn:>8d}     {tp:>8d}")
 
