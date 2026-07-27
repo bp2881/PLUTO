@@ -21,8 +21,8 @@ VICTIM_IP = "10.0.0.1"
 PKT_SZ    = 1400
 
 
-def run_random_attack(target, flows, duration, t_min=0.5, t_max=2.5,
-                       l_min=0.05, l_max=0.50, log_path="/tmp/attacker_random.log"):
+def run_random_attack(target, flows, duration, t_min=0.2, t_max=0.8,
+                      l_min=0.05, l_max=0.3, log_path="/tmp/attacker_random.log"):
     """Core randomized LDoS burst generator — importable by traffic_generator.py."""
     out_file = None
     if log_path:
@@ -95,11 +95,11 @@ def run_random_attack(target, flows, duration, t_min=0.5, t_max=2.5,
 def main():
     parser = argparse.ArgumentParser(description="PLUTO Randomized LDoS Attacker Script")
     parser.add_argument("--target",   default=VICTIM_IP, help="Victim target IP (default: 10.0.0.1)")
-    parser.add_argument("--t-min",    type=float, default=0.5, help="Minimum attack period T in seconds (default: 0.5s)")
-    parser.add_argument("--t-max",    type=float, default=2.5, help="Maximum attack period T in seconds (default: 2.5s)")
-    parser.add_argument("--l-min",    type=float, default=0.05, help="Minimum burst duration L in seconds (default: 0.05s)")
-    parser.add_argument("--l-max",    type=float, default=0.50, help="Maximum burst duration L in seconds (default: 0.50s)")
-    parser.add_argument("--flows",    type=int, default=72, help="Number of attacker UDP ports/flows (default: 72)")
+    parser.add_argument("--t-min",    type=float, default=0.2, help="Min attack period in seconds (default: 0.2)")
+    parser.add_argument("--t-max",    type=float, default=0.8, help="Max attack period in seconds (default: 0.8)")
+    parser.add_argument("--l-min",    type=float, default=0.05, help="Min burst duration in seconds (default: 0.05)")
+    parser.add_argument("--l-max",    type=float, default=0.3, help="Max burst duration in seconds (default: 0.3)")
+    parser.add_argument("--flows",    type=int, default=300, help="Number of attacker UDP ports/flows (default: 300)")
     parser.add_argument("--duration", type=int, default=60, help="Total attack duration in seconds (default: 60s)")
     parser.add_argument("--log",      default="/tmp/attacker_random.log", help="Log file path (default: /tmp/attacker_random.log)")
     args = parser.parse_args()

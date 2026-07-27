@@ -48,9 +48,9 @@ from mininet.link import TCLink
 # ═══════════════════════════════════════════════════════════════════════════
 ATTACK_PERIOD_S   = 1.0       # T = minRTO = 1 s
 BURST_DURATION_S  = 0.212     # L ≈ 212 ms
-ATTACK_FLOW_COUNT = 72        # IP pool size = 72
-NORMAL_PHASE_S    = 30        # benign-only traffic before attack
-ATTACK_PHASE_S    = 120       # how long the attack runs
+ATTACK_FLOW_COUNT = 300       # IP pool size = 300
+NORMAL_PHASE_S    = 95        # benign-only traffic before attack (30% = ~88 DWs)
+ATTACK_PHASE_S    = 220       # how long the attack runs (70% = ~220 DWs)
 VICTIM_IP         = "10.0.0.1"
 ATTACKER_IP       = "10.0.0.7"
 ADS_SWITCH        = "s7"      # PLUTO deployed at Palo Alto
@@ -150,9 +150,9 @@ def build_network():
 # ═══════════════════════════════════════════════════════════════════════════
 def run_simulation(net, model_path: str, config_path: str):
     h1 = net.get("h1")   # victim   (Houston)
-    h2 = net.get("h2")   # benign   (Princeton)
-    h3 = net.get("h3")   # benign   (Atlanta)
-    h5 = net.get("h5")   # benign   (Ithaca)
+    h10 = net.get("h10") # benign   (Indianapolis)
+    h11 = net.get("h11") # benign   (Atlanta)
+    h13 = net.get("h13") # benign   (New York)
     h7 = net.get("h7")   # attacker (Palo Alto)
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -182,21 +182,23 @@ def run_simulation(net, model_path: str, config_path: str):
     if p_server.poll() is not None:
         error(f"\033[1;31m[SIM] WARNING: Server on h1 exited immediately (rc={p_server.returncode}). Check /tmp/h1_server_err.log\033[0m\n")
 
-    # Launch Script 2 (--mode normal) on benign hosts h2, h3, h5
-    info("[SIM] Launching Script 2 (Normal Mode) on Benign Hosts h2, h3, h5...\n")
-    for host, hname in [(h2, "h2"), (h3, "h3"), (h5, "h5")]:
-        p = host.popen(
+    # Launch Script 2 (--mode normal) on benign hosts
+    # We spawn all benign traffic on h7 because OVS RSTP (Spanning Tree) 
+    # routes other hosts around s7. h7 is directly connected to s7!
+    info("[SIM] Launching Script 2 (Normal Mode) on Benign Host h7...\n")
+    for i in range(3):
+        p = h7.popen(
             [python, "-u", tg_script,
              "--mode", "normal",
              "--target", VICTIM_IP,
              "--port", "5001",
-             "--duration", "300",
+             "--duration", "330",
              "--interval", "10",
-             "--log", f"/tmp/iperf_{hname}.log"],
-            stdout=open(f"/tmp/{hname}_normal.log", "w"),
-            stderr=open(f"/tmp/{hname}_normal_err.log", "w"),
+             "--log", f"/tmp/iperf_h7_{i}.log"],
+            stdout=open(f"/tmp/h7_normal_{i}.log", "w"),
+            stderr=open(f"/tmp/h7_normal_{i}_err.log", "w"),
         )
-        bg_procs.append((f"{hname}-normal", p))
+        bg_procs.append((f"h7-normal-{i}", p))
 
     time.sleep(2)
 

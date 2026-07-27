@@ -35,7 +35,7 @@ from random_traffic import run_random_attack
 from attacker_traffic import run_fixed_attack
 
 VICTIM_IP         = "10.0.0.1"
-ATTACK_FLOW_COUNT = 72
+ATTACK_FLOW_COUNT = 300
 
 
 def main():
@@ -45,7 +45,7 @@ def main():
     parser.add_argument("--port",     type=int, default=5001, help="Target port for server/normal traffic (default: 5001)")
     parser.add_argument("--duration", type=int, default=60, help="Duration in seconds (default: 60)")
     parser.add_argument("--interval", type=int, default=3, help="Throughput reporting interval in seconds (default: 3)")
-    parser.add_argument("--flows",    type=int, default=ATTACK_FLOW_COUNT, help="Number of simulated attacker flows (default: 72)")
+    parser.add_argument("--flows",    type=int, default=ATTACK_FLOW_COUNT, help="Number of simulated attacker flows (default: 300)")
     parser.add_argument("--style",    choices=["random", "fixed"], default="random", help="Attack style: random (dynamic T/L) or fixed (periodic T/L)")
     parser.add_argument("--log",      default=None, help="Optional log file path (/tmp/iperf_h2.log or /tmp/attacker.log)")
     args = parser.parse_args()

@@ -20,7 +20,7 @@ VICTIM_IP = "10.0.0.1"
 PKT_SZ    = 1400
 
 
-def run_fixed_attack(target, flows, duration, t_period=0.8, l_duration=0.1,
+def run_fixed_attack(target, flows, duration, t_period=0.5, l_duration=0.1,
                       log_path="/tmp/attacker_fixed.log"):
     """Core fixed-rate LDoS burst generator — importable by traffic_generator.py."""
     out_file = None
@@ -92,9 +92,9 @@ def run_fixed_attack(target, flows, duration, t_period=0.8, l_duration=0.1,
 def main():
     parser = argparse.ArgumentParser(description="PLUTO Standard LDoS Attacker Script")
     parser.add_argument("--target",   default=VICTIM_IP, help="Victim target IP (default: 10.0.0.1)")
-    parser.add_argument("--t",        type=float, default=0.8, help="Fixed attack period T in seconds (default: 0.8s)")
+    parser.add_argument("--t",        type=float, default=0.5, help="Fixed attack period T in seconds (default: 0.5s)")
     parser.add_argument("--l",        type=float, default=0.1, help="Fixed burst duration L in seconds (default: 0.1s)")
-    parser.add_argument("--flows",    type=int, default=100, help="Number of attacker UDP ports/flows (default: 100)")
+    parser.add_argument("--flows",    type=int, default=300, help="Number of attacker UDP ports/flows (default: 300)")
     parser.add_argument("--duration", type=int, default=60, help="Total attack duration in seconds (default: 60s)")
     parser.add_argument("--log",      default="/tmp/attacker_fixed.log", help="Log file path (default: /tmp/attacker_fixed.log)")
     args = parser.parse_args()

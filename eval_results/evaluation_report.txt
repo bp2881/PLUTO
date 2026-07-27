@@ -4,25 +4,25 @@
 
 1. DETECTION SUMMARY & LIVE SIMULATION BENCHMARKS
 -------------------------------------------------------
-  Total Detection Windows : 19
-  ATTACK predictions      : 19
+  Total Detection Windows : 31
+  ATTACK predictions      : 31
   BENIGN predictions      : 0
   Attack ratio            : 100.00%
-  Mean confidence         : 0.8253
+  Mean confidence         : 0.8661
   Attack burst clusters   : 1
-  First attack detected   : DW #1 at 13:52:37 (p=1.000)
-  Avg DWs per attack cluster : 19.0
-  Attack cluster sizes   : [19]
+  First attack detected   : DW #1 at 14:23:43 (p=1.000)
+  Avg DWs per attack cluster : 31.0
+  Attack cluster sizes   : [31]
 
   --- Live Simulation Classification Accuracy (Ground Truth @ 30.0s) ---
   True Negatives (TN)     : 0 (Correctly passed benign traffic)
   False Positives (FP)    : 4 (Benign bursts mistaken for attack)
   False Negatives (FN)    : 0 (Missed low-rate attack bursts)
-  True Positives (TP)     : 15 (Correctly blocked attack bursts)
-  Live Accuracy           : 78.95%
-  Live Precision          : 78.95%
+  True Positives (TP)     : 27 (Correctly blocked attack bursts)
+  Live Accuracy           : 87.10%
+  Live Precision          : 87.10%
   Live Recall             : 100.00%
-  Live F1 Score           : 0.8824 (Realistic evaluation under dynamic LDoS noise)
+  Live F1 Score           : 0.9310 (Realistic evaluation under dynamic LDoS noise)
 
 2. THROUGHPUT IMPACT
 ----------------------------------------
