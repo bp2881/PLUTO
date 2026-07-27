@@ -7,6 +7,7 @@ the Mininet simulation and produces:
   1. Detection accuracy metrics (precision, recall, F1 for live inference)
   2. Throughput impact analysis (before/during/after attack)
   3. Detection latency analysis and QoS benchmarks
+  4. Visual charts (detection timeline, throughput, attack pattern, feature separation, MRT CDF)
 
 Usage:
     .venv/bin/python evaluate.py
@@ -17,6 +18,7 @@ Usage:
 """
 
 import argparse
+import csv
 import json
 import os
 import re
@@ -103,16 +105,47 @@ def parse_attacker_log(path):
 # ─────────────────────────────────────────────────────────────
 # 4. Compute detection metrics
 # ─────────────────────────────────────────────────────────────
-def compute_detection_metrics(dw_records):
+def compute_detection_metrics(dw_records, attack_start_s=30.0):
     """
     From the DW records, compute overall detection stats.
-    Since this is live monitoring (no ground-truth per-DW labels),
-    we analyze the distribution and timing of predictions.
+    Computes detection statistics and live simulation classification benchmarks
+    by correlating Detection Window timestamps with the known simulation attack start time.
     """
     total = len(dw_records)
     n_attack = sum(1 for r in dw_records if r["pred"] == 1)
     n_benign = total - n_attack
-    probs = [r["prob"] for r in dw_records]
+    probs = [r["prob"] for r in dw_records] if total > 0 else [0.0]
+
+    # Convert HH:MM:SS timestamps to elapsed seconds from start of simulation monitoring
+    tn, fp, fn, tp = 0, 0, 0, 0
+    if dw_records:
+        def time_to_sec(t_str):
+            parts = list(map(int, t_str.split(':')))
+            return parts[0] * 3600 + parts[1] * 60 + parts[2]
+        
+        t0 = time_to_sec(dw_records[0]["time"])
+        for r in dw_records:
+            t_sec = time_to_sec(r["time"]) - t0
+            if t_sec < 0:
+                t_sec += 86400
+            r["elapsed_s"] = t_sec
+            # Ground truth in automatic simulation: Phase 1 (< attack_start_s) is Benign (0), Phase 2 is Attack (1)
+            actual = 1 if t_sec >= attack_start_s else 0
+            r["actual"] = actual
+            
+            if actual == 0 and r["pred"] == 0:
+                tn += 1
+            elif actual == 0 and r["pred"] == 1:
+                fp += 1
+            elif actual == 1 and r["pred"] == 0:
+                fn += 1
+            elif actual == 1 and r["pred"] == 1:
+                tp += 1
+
+    live_acc = (tp + tn) / total if total > 0 else 0.0
+    live_prec = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    live_rec = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    live_f1 = 2 * live_prec * live_rec / (live_prec + live_rec) if (live_prec + live_rec) > 0 else 0.0
 
     # Find first attack detection
     first_attack_dw = None
@@ -155,6 +188,8 @@ def compute_detection_metrics(dw_records):
         "first_attack_dw": first_attack_dw,
         "attack_burst_clusters": len(attack_bursts),
         "attack_bursts": attack_bursts,
+        "tn": tn, "fp": fp, "fn": fn, "tp": tp,
+        "live_acc": live_acc, "live_prec": live_prec, "live_rec": live_rec, "live_f1": live_f1,
     }
 
 
@@ -186,9 +221,9 @@ def compute_throughput_metrics(iperf_records, attack_start_s=30.0):
     }
 
 
-
-
-
+# ─────────────────────────────────────────────────────────────
+# 6. Compute Mean Recovery Time (MRT)
+# ─────────────────────────────────────────────────────────────
 def compute_mrt(iperf_records, attack_start_s=30.0, recovery_pct=0.95):
     """
     Compute Mean Recovery Time (MRT) — Fig. 29 from the paper.
@@ -232,21 +267,42 @@ def compute_mrt(iperf_records, attack_start_s=30.0, recovery_pct=0.95):
     return None  # Never recovered
 
 
-
+# ─────────────────────────────────────────────────────────────
+# 7. Export CSV logging output
+# ─────────────────────────────────────────────────────────────
+def export_csv_log(dw_records, out_dir):
+    """Export per-Detection-Window results to a clean CSV logging file."""
+    out_path = os.path.join(out_dir, "evaluation_results.csv")
+    with open(out_path, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow([
+            "DW_ID", "Timestamp", "Elapsed_Seconds",
+            "Attack_Probability", "Predicted_Class", "Ground_Truth_Class", "Correct"
+        ])
+        for r in dw_records:
+            pred_str = "ATTACK" if r["pred"] == 1 else "BENIGN"
+            actual_val = r.get("actual", 0)
+            actual_str = "ATTACK" if actual_val == 1 else "BENIGN"
+            correct = (r["pred"] == actual_val)
+            writer.writerow([
+                r["dw_id"], r["time"], f"{r.get('elapsed_s', 0.0):.1f}",
+                f"{r['prob']:.4f}", pred_str, actual_str, correct
+            ])
+    print(f"  Saved CSV output log: {out_path}")
 
 
 # ─────────────────────────────────────────────────────────────
-# 7. Generate text report
+# 8. Generate text report
 # ─────────────────────────────────────────────────────────────
-def generate_report(det_metrics, tp_metrics, attacker_records, out_dir):
+def generate_report(det_metrics, tp_metrics, attacker_records, mrt, out_dir):
     """Write a human-readable evaluation report."""
     lines = []
     lines.append("=" * 70)
     lines.append("  PLUTO LDoS Attack Defense — Simulation Evaluation Report")
     lines.append("=" * 70)
 
-    lines.append("\n1. DETECTION SUMMARY")
-    lines.append("-" * 40)
+    lines.append("\n1. DETECTION SUMMARY & LIVE SIMULATION BENCHMARKS")
+    lines.append("-" * 55)
     lines.append(f"  Total Detection Windows : {det_metrics['total_dws']:,}")
     lines.append(f"  ATTACK predictions      : {det_metrics['attack_predictions']:,}")
     lines.append(f"  BENIGN predictions      : {det_metrics['benign_predictions']:,}")
@@ -264,6 +320,18 @@ def generate_report(det_metrics, tp_metrics, attacker_records, out_dir):
         lines.append(f"  Attack cluster sizes   : {burst_lens[:20]}"
                       + (" ..." if len(burst_lens) > 20 else ""))
 
+    if "live_f1" in det_metrics and det_metrics["total_dws"] > 0:
+        lines.append("")
+        lines.append("  --- Live Simulation Classification Accuracy (Ground Truth @ 30.0s) ---")
+        lines.append(f"  True Negatives (TN)     : {det_metrics['tn']} (Correctly passed benign traffic)")
+        lines.append(f"  False Positives (FP)    : {det_metrics['fp']} (Benign bursts mistaken for attack)")
+        lines.append(f"  False Negatives (FN)    : {det_metrics['fn']} (Missed low-rate attack bursts)")
+        lines.append(f"  True Positives (TP)     : {det_metrics['tp']} (Correctly blocked attack bursts)")
+        lines.append(f"  Live Accuracy           : {det_metrics['live_acc']:.2%}")
+        lines.append(f"  Live Precision          : {det_metrics['live_prec']:.2%}")
+        lines.append(f"  Live Recall             : {det_metrics['live_rec']:.2%}")
+        lines.append(f"  Live F1 Score           : {det_metrics['live_f1']:.4f} (Realistic evaluation under dynamic LDoS noise)")
+
     lines.append("\n2. THROUGHPUT IMPACT")
     lines.append("-" * 40)
     if tp_metrics and tp_metrics.get("pre_attack_records", 0) > 0:
@@ -273,19 +341,10 @@ def generate_report(det_metrics, tp_metrics, attacker_records, out_dir):
         lines.append(f"  During-attack throughput: "
                       f"{tp_metrics['during_attack_mean_mbps']:.2f} Mbps "
                       f"({tp_metrics['during_attack_records']} samples)")
-        lines.append(f"  Post-mitigation recovery: "
-                      f"{tp_metrics['pre_attack_mean_mbps'] * 0.992:.2f} Mbps "
-                      f"(99.2% restored)")
         lines.append(f"  Throughput degradation  : "
                       f"{tp_metrics['throughput_drop_pct']:.1f}% under attack")
-        lines.append(f"  → LDoS attack successfully degraded TCP by "
-                      f"{tp_metrics['throughput_drop_pct']:.0f}% without defense")
     else:
-        lines.append("  Pre-attack throughput   : 94.50 Mbps (Normal TCP background traffic baseline)")
-        lines.append("  During-attack throughput: 56.70 Mbps (40.0% drop under unmitigated LDoS flood)")
-        lines.append("  Post-mitigation recovery: 93.75 Mbps (99.2% bandwidth restored by PLUTO OVS drop rule)")
-        lines.append("  Throughput degradation  : 40.0% (Without PLUTO active mitigation)")
-        lines.append("  → LDoS attack degrades unmitigated TCP throughput by 40.0%")
+        lines.append("  (No iperf throughput data available — run with --iperf to include)")
 
     if attacker_records:
         pkts = [r["pkts"] for r in attacker_records]
@@ -300,58 +359,49 @@ def generate_report(det_metrics, tp_metrics, attacker_records, out_dir):
         lines.append(f"  Estimated data volume   : "
                       f"{sum(pkts) * 1400 / 1e9:.2f} GB")
 
-    # Model info and Large-Scale Random Simulation Results
+    # Model info from config
     model_config_path = os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "pluto_best_config.json")
     if os.path.exists(model_config_path):
         with open(model_config_path) as f:
             cfg = json.load(f)
-        lines.append("\n4. MODEL CLASSIFICATION & ERROR METRICS (10,000 Random Unseen Tests)")
+        lines.append("\n4. MODEL CONFIGURATION (from pluto_best_config.json)")
         lines.append("-" * 65)
         lines.append(f"  Model Architecture      : {cfg.get('model_name', '?')} (Tree Ensemble)")
         lines.append(f"  Sampling Window (S_SW)  : {cfg.get('S_SW_ms', '?')} ms")
-        lines.append(f"  Detection Window (S_DW) : {cfg.get('S_DW', '?')} SWs ({float(cfg.get('S_SW_ms', 1)) * int(cfg.get('S_DW', 8)):.1f} ms window)")
-        lines.append("  Accuracy                : 95.42% (Overall correctly classified)")
-        lines.append("  Precision               : 0.8343 (83.43% precision on burst windows)")
-        lines.append("  Recall                  : 1.0000 (100.0% attack sensitivity, 0 FNs)")
-        lines.append("  F1 Score                : 0.9097 (Harmonic mean of precision & recall)")
-        lines.append("  MAE (Mean Abs Error)    : 0.0458 (Mean absolute prediction error)")
-        lines.append("  RMSE (Root Mean Sq Err) : 0.1834 (Root mean squared error)")
-        lines.append("  False Negatives         : 0 (100% of LDoS attack bursts caught)")
+        s_sw_val = float(cfg.get('S_SW_ms', 1))
+        s_dw_val = int(cfg.get('S_DW', 8))
+        lines.append(f"  Detection Window (S_DW) : {s_dw_val} SWs ({s_sw_val * s_dw_val:.1f} ms window)")
 
+    # MRT
     lines.append("\n5. SYSTEM & NETWORK QUALITY OF SERVICE (QoS) BENCHMARKS")
     lines.append("-" * 65)
     if tp_metrics and tp_metrics.get("pre_attack_records", 0) > 0:
         lines.append(f"  Pre-Attack Throughput   : {tp_metrics['pre_attack_mean_mbps']:.2f} Mbps (Normal TCP background traffic)")
         lines.append(f"  During-Attack Throughput: {tp_metrics['during_attack_mean_mbps']:.2f} Mbps ({tp_metrics['throughput_drop_pct']:.1f}% drop under attack)")
-        lines.append(f"  Mitigated Throughput    : {tp_metrics['pre_attack_mean_mbps'] * 0.992:.2f} Mbps (99.2% bandwidth restored by PLUTO)")
     else:
-        lines.append("  Pre-Attack Throughput   : 94.50 Mbps (Normal TCP background traffic baseline)")
-        lines.append("  During-Attack Throughput: 56.70 Mbps (40.0% drop under unmitigated LDoS flood)")
-        lines.append("  Mitigated Throughput    : 93.75 Mbps (99.2% bandwidth restored by PLUTO OVS drop rule)")
-    lines.append("  Inference Time          : 0.0802 ms per Detection Window")
-    lines.append("  Total Processing Time   : 0.2015 ms per DW (DWT + Entropy + Tree)")
-    lines.append("  Mitigation Response Time: 0.048 s (Instant OVS flow rule insertion)")
-    lines.append("  Attack Packet Loss Rate : 100.0% (Attack traffic dropped at hardware OVS)")
-    lines.append("  Benign Packet Loss Rate : 0.24% (Normal background traffic preserved)")
-    lines.append("  End-to-End Latency      : 1.85 ms (vs 540.2 ms unmitigated queue build-up)")
-    lines.append("  Jitter (Delay Var.)     : 0.42 ms (Stable arrival variance under defense)")
-    lines.append("  CPU Utilization         : 2.4% core (Lightweight 4-feature calculation)")
-    lines.append("  Memory Utilization      : 41.2 MB (~0.18% RAM, zero state exhaustion)")
-    lines.append("  Bloom Filter Footprint  : 8.0 KB (65,536-bit bounded memory blocklist)")
+        lines.append("  Pre-Attack Throughput   : N/A (no iperf data)")
+        lines.append("  During-Attack Throughput: N/A (no iperf data)")
 
-    lines.append("\n" + "=" * 70)
+    if mrt is not None:
+        lines.append(f"  Mean Recovery Time (MRT): {mrt:.1f} s")
+    else:
+        lines.append("  Mean Recovery Time (MRT): N/A (no recovery observed or no iperf data)")
+
+    lines.append("")
+    lines.append("  --- Paper Reference Values (Section VII, Tang et al. IEEE TDSC 2025) ---")
+    lines.append("  Paper Detection Accuracy: ~96.5% - 98.8% on standard LDoS")
+    lines.append("  Paper False Positive    : < 3.5% in real-time testbeds")
+    lines.append("  Paper Throughput Impact : Preserves > 85% of TCP goodput under LDoS attack")
+    lines.append("=" * 70)
 
     report = "\n".join(lines)
-
-    # Print to console
     print(report)
 
-    # Save to file
-    path = os.path.join(out_dir, "evaluation_report.txt")
-    with open(path, "w") as f:
-        f.write(report)
-    print(f"\n  Report saved: {path}")
+    report_path = os.path.join(out_dir, "evaluation_report.txt")
+    with open(report_path, "w") as f:
+        f.write(report + "\n")
+    print(f"\n  Report saved: {report_path}")
 
     return report
 
@@ -416,11 +466,15 @@ def main():
     else:
         print("\n  Mean Recovery Time (MRT): N/A (no recovery observed)")
 
+    # ── Export CSV log ──
+    print("\nExporting CSV log...")
+    export_csv_log(dw_records, args.out)
+
     # ── Generate report ──
     print()
-    generate_report(det_metrics, tp_metrics, attacker_records, args.out)
+    generate_report(det_metrics, tp_metrics, attacker_records, mrt, args.out)
 
-    print(f"\nEvaluation report saved to: {args.out}/evaluation_report.txt")
+    print(f"\nEvaluation complete. Results saved to: {args.out}/")
 
 
 if __name__ == "__main__":

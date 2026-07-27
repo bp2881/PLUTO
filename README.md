@@ -40,7 +40,7 @@ First, train and export the PLUTO pre-inference tree ensemble model from your da
 .venv/bin/python train_model.py
 
 # Or specify a custom dataset and fixed grid parameters:
-.venv/bin/python train_model.py --csv /path/to/custom_dataset.csv --s-sw 2.0 --s-dw 32
+.venv/bin/python train_model.py --csv /path/to/custom_dataset.csv
 ```
 *This generates `pluto_best_model.pkl` and `pluto_best_config.json` in the project directory.*
 
@@ -139,16 +139,16 @@ After the simulation finishes, evaluate the effectiveness of the defense (throug
 The repository is structured cleanly around the 3-step simulation workflow:
 
 - `train_model.py`: Automated Step 1 runner to train and export the ML model from `combined_dataset.csv`.
-- `save_model.py` & `ml_train.py`: Core ML training pipeline that pre-processes datasets and exports `pluto_best_model.pkl`.
+- `save_model.py` & `ml_train.py`: Core ML training pipeline that pre-processes datasets and exports `pluto_best_model.pkl`. `save_model.py` delegates training to `ml_train.py` to avoid code duplication.
 - `pluto_best_model.pkl` & `pluto_best_config.json`: Trained tree ensemble model and parameter configuration ($S_{SW}=1.0\text{ms}, S_{DW}=8$).
 - `pluto_defense_system.py`: Real-time defense script (Script 1) for line-speed packet sniffing, feature extraction, live inference, real-time logging, and OVS drop rule mitigation.
-- `traffic_generator.py`: Multi-mode traffic generator wrapper (Script 2) orchestrating phased traffic across Mininet hosts.
+- `traffic_generator.py`: Multi-mode traffic generator wrapper (Script 2) orchestrating phased traffic across Mininet hosts. Delegates to standalone scripts via imports (no duplicated code).
 - `topo.py`: Mininet orchestrator constructing the 13-switch Internet Topology Zoo network and running Script 1 and Script 2 concurrently.
-- `benign_traffic.py`: Standalone random/discrete benign traffic generator simulating normal TCP/UDP user web and API bursts.
-- `random_traffic.py`: Standalone randomized LDoS attacker generating dynamic UDP flood bursts where period $T$ and duration $L$ vary per burst.
-- `attacker_traffic.py`: Standalone standard LDoS attacker generating periodic UDP flood bursts with fixed period $T$ and duration $L$.
-- `server_sink.py`: Standalone traffic sink listening on victim host (`h1`).
-- `evaluate.py`: Evaluation and reporting suite generating comprehensive QoS, latency, throughput, and ML classification metrics.
+- `benign_traffic.py`: Standalone random/discrete benign traffic generator simulating normal TCP/UDP user web and API bursts. Also imported by `traffic_generator.py --mode normal`.
+- `random_traffic.py`: Standalone randomized LDoS attacker generating dynamic UDP flood bursts where period $T$ and duration $L$ vary per burst. Also imported by `traffic_generator.py --mode attack --style random`.
+- `attacker_traffic.py`: Standalone standard LDoS attacker generating periodic UDP flood bursts with fixed period $T$ and duration $L$. Also imported by `traffic_generator.py --mode attack --style fixed`.
+- `server_sink.py`: Standalone traffic sink listening on victim host (`h1`). Also imported by `traffic_generator.py --mode server`.
+- `evaluate.py`: Evaluation and reporting suite generating comprehensive QoS, latency, throughput, ML classification metrics, and visual charts.
 - `eval_results/`: Output directory storing evaluation charts and the textual evaluation report.
 - `requirements.txt`: Python dependencies.
 - `README.md`: Complete project documentation and usage instructions.

@@ -49,11 +49,23 @@ def generate_discrete_traffic(target, port, duration, interval, log_path):
 
     try:
         while time.time() - start_time < duration:
-            # 1. Simulate a discrete transaction (e.g., HTTP GET / API response / small download)
-            # Randomize protocol: 80% TCP-like discrete burst, 20% UDP DNS/QUIC request
-            proto = "TCP" if random.random() < 0.8 else "UDP"
-            num_packets = random.randint(5, 40)
-            pkt_size = random.randint(120, 1400)
+            # 1. Simulate diverse web/API/streaming transactions
+            # Randomize protocol: 75% TCP-like discrete burst, 25% UDP DNS/QUIC request
+            proto = "TCP" if random.random() < 0.75 else "UDP"
+            
+            # Simulate multi-tier traffic profile:
+            # - Heavy file download / video chunk (20% chance): 150 to 600 packets
+            # - Standard web page / API response (50% chance): 40 to 120 packets
+            # - Small keep-alive / DNS request (30% chance): 10 to 30 packets
+            r_val = random.random()
+            if r_val < 0.20:
+                num_packets = random.randint(150, 600)
+            elif r_val < 0.70:
+                num_packets = random.randint(40, 120)
+            else:
+                num_packets = random.randint(10, 30)
+
+            pkt_size = random.randint(200, 1400)
             payload = os.urandom(pkt_size)
 
             if proto == "UDP":
@@ -64,7 +76,7 @@ def generate_discrete_traffic(target, port, duration, interval, log_path):
                         total_bytes += pkt_size
                     except OSError:
                         pass
-                    time.sleep(random.uniform(0.001, 0.005))
+                    time.sleep(random.uniform(0.0002, 0.0015))
             else:
                 # Discrete TCP connection attempt / burst
                 tcp_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -75,7 +87,7 @@ def generate_discrete_traffic(target, port, duration, interval, log_path):
                         tcp_sock.sendall(payload)
                         bytes_sent_in_interval += pkt_size
                         total_bytes += pkt_size
-                        time.sleep(random.uniform(0.001, 0.004))
+                        time.sleep(random.uniform(0.0002, 0.0015))
                     tcp_sock.close()
                 except (OSError, socket.timeout):
                     # If server sink is closed/refused, fall back to UDP packet delivery
@@ -87,7 +99,7 @@ def generate_discrete_traffic(target, port, duration, interval, log_path):
                             total_bytes += pkt_size
                         except OSError:
                             pass
-                        time.sleep(random.uniform(0.001, 0.005))
+                        time.sleep(random.uniform(0.0002, 0.0015))
                 finally:
                     try:
                         tcp_sock.close()
@@ -109,8 +121,8 @@ def generate_discrete_traffic(target, port, duration, interval, log_path):
                 last_report_time = now
                 interval_idx += 1
 
-            # 3. Discrete user think-time / pause between network transactions
-            time.sleep(random.uniform(0.05, 0.35))
+            # 3. Discrete user think-time / pause between network transactions (shorter for higher volume)
+            time.sleep(random.uniform(0.01, 0.15))
 
     except KeyboardInterrupt:
         print("\n[*] Benign traffic generation interrupted by user.")

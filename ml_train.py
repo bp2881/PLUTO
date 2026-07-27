@@ -189,7 +189,8 @@ def compute_eer(y_true, y_score) -> float:
 # ---------------------------------------------------------------------------
 # Step 6-7: Train + evaluate one (S_SW, S_DW) config
 # ---------------------------------------------------------------------------
-def train_and_eval(dw_df: pd.DataFrame, s_sw: float, s_dw: int) -> list[dict]:
+def train_and_eval(dw_df: pd.DataFrame, s_sw: float, s_dw: int,
+                    return_models: bool = False) -> list[dict]:
     results = []
 
     if dw_df["label"].nunique() < 2:
@@ -259,7 +260,7 @@ def train_and_eval(dw_df: pd.DataFrame, s_sw: float, s_dw: int) -> list[dict]:
         print(f"    actual_benign     {tn:>8d}     {fp:>8d}")
         print(f"    actual_attack     {fn:>8d}     {tp:>8d}")
 
-        results.append({
+        result = {
             "S_SW_ms": s_sw,
             "S_DW": s_dw,
             "model": name,
@@ -271,7 +272,10 @@ def train_and_eval(dw_df: pd.DataFrame, s_sw: float, s_dw: int) -> list[dict]:
             "F1": f1_score(y_test, preds, zero_division=0),
             "Recall": recall_score(y_test, preds, zero_division=0),
             "EER": compute_eer(y_test, probs),
-        })
+        }
+        if return_models:
+            result["model_obj"] = model
+        results.append(result)
 
     return results
 

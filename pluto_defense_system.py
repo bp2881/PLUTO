@@ -53,8 +53,8 @@ TPSM_DURATION_S = 60
 BLOOM_SIZE      = 1 << 20       # 2^20 entries per register
 BLOOM_SEED_0    = 0x00000000
 BLOOM_SEED_1    = 0x9e3779b9
-DEFAULT_S_SW_MS = 2.0
-DEFAULT_S_DW    = 32
+DEFAULT_S_SW_MS = 1000.0   # 1.0 s — matches the smallest S_SW_GRID value in ml_train.py
+DEFAULT_S_DW    = 8         # matches the smallest S_DW_GRID value in ml_train.py
 
 
 class BloomBlocklist:

@@ -2,7 +2,7 @@
 """
 Export the best PLUTO pre-inference model as a .pkl file.
 ===========================================================
-Imports feature-extraction helpers from ml_train.py *without modifying it*.
+Delegates training to ml_train.train_and_eval() to avoid code duplication.
 Trains models across the paper's (S_SW, S_DW) grid and saves the one
 with the highest AUC, together with its window configuration.
 
@@ -31,27 +31,10 @@ from ml_train import (
     load_and_preprocess,
     compute_sw_stats,
     build_dw_features,
-    compute_eer,
+    train_and_eval,
     S_SW_GRID,
     S_DW_GRID,
 )
-
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import (
-    roc_auc_score, f1_score, recall_score, confusion_matrix,
-)
-
-try:
-    from xgboost import XGBClassifier
-    HAS_XGB = True
-except ImportError:
-    HAS_XGB = False
-
-try:
-    from lightgbm import LGBMClassifier
-    HAS_LGBM = True
-except ImportError:
-    HAS_LGBM = False
 
 warnings.filterwarnings("ignore")
 
@@ -62,75 +45,13 @@ warnings.filterwarnings("ignore")
 def train_config(dw_df: pd.DataFrame, s_sw: float, s_dw: int) -> list[dict]:
     """
     Train all available model types for one (S_SW, S_DW) configuration.
-    Returns a list of result dicts, each containing the trained model object.
+    Delegates to ml_train.train_and_eval() with return_models=True.
     """
-    results = []
-
-    if dw_df["label"].nunique() < 2:
-        return results
-
-    dw_df = dw_df.reset_index(drop=True)
-    feat_cols = ["entropy", "mean_tb", "var_high", "var_low"]
-
-    # Chronological 1:1 split (same as ml_train.py)
-    split_point = len(dw_df) // 2
-    X_train = dw_df.iloc[:split_point][feat_cols].values
-    y_train = dw_df.iloc[:split_point]["label"].values
-    X_test  = dw_df.iloc[split_point:][feat_cols].values
-    y_test  = dw_df.iloc[split_point:]["label"].values
-
-    if len(np.unique(y_train)) < 2 or len(np.unique(y_test)) < 2:
-        print("    Skipped — single-class train or test set")
-        return results
-
-    n_pos = max((y_train == 1).sum(), 1)
-    n_neg = max((y_train == 0).sum(), 1)
-    scale_pos_weight = n_neg / n_pos
-
-    models = {
-        "RandomForest": RandomForestClassifier(
-            n_estimators=100, max_depth=4,
-            class_weight="balanced", random_state=42,
-        ),
-    }
-    if HAS_XGB:
-        models["XGBoost"] = XGBClassifier(
-            n_estimators=100, max_depth=4, eval_metric="logloss",
-            scale_pos_weight=scale_pos_weight, random_state=42,
-        )
-    if HAS_LGBM:
-        models["LightGBM"] = LGBMClassifier(
-            n_estimators=100, max_depth=4, class_weight="balanced",
-            random_state=42, verbosity=-1,
-        )
-
-    for name, mdl in models.items():
-        mdl.fit(X_train, y_train)
-        probs = mdl.predict_proba(X_test)[:, 1]
-        preds = mdl.predict(X_test)
-
-        try:
-            auc = roc_auc_score(y_test, probs)
-        except ValueError:
-            auc = float("nan")
-
-        tn, fp, fn, tp = confusion_matrix(y_test, preds, labels=[0, 1]).ravel()
-
-        r = {
-            "S_SW_ms": s_sw,
-            "S_DW": s_dw,
-            "name": name,
-            "model": mdl,
-            "AUC": auc,
-            "F1": f1_score(y_test, preds, zero_division=0),
-            "Recall": recall_score(y_test, preds, zero_division=0),
-            "EER": compute_eer(y_test, probs),
-            "TN": tn, "FP": fp, "FN": fn, "TP": tp,
-        }
-        results.append(r)
-        print(f"    {name}: AUC={auc:.4f}  F1={r['F1']:.4f}  "
-              f"Recall={r['Recall']:.4f}  EER={r['EER']:.4f}")
-
+    results = train_and_eval(dw_df, s_sw, s_dw, return_models=True)
+    # Remap key names for compatibility with the selection logic below
+    for r in results:
+        r["name"] = r.pop("model")       # 'model' -> 'name' (string)
+        r["model"] = r.pop("model_obj")  # 'model_obj' -> 'model' (fitted object)
     return results
 
 

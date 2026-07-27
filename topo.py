@@ -158,6 +158,10 @@ def run_simulation(net, model_path: str, config_path: str):
     script_dir = os.path.dirname(os.path.abspath(__file__))
     tg_script  = os.path.join(script_dir, "traffic_generator.py")
     def_script = os.path.join(script_dir, "pluto_defense_system.py")
+    python     = sys.executable
+
+    # Track all background host processes for cleanup
+    bg_procs = []
 
     # ─────────── Phase 1: Background TCP Traffic ───────────
     info("\n\033[1;36m╔══════════════════════════════════════════════════════════════╗\033[0m\n")
@@ -166,21 +170,47 @@ def run_simulation(net, model_path: str, config_path: str):
 
     # Launch Script 2 (--mode server) on victim h1
     info("[SIM] Launching Script 2 (Server Mode) on Victim Host h1...\n")
-    h1.cmd(f"{sys.executable} {tg_script} --mode server --port 5001 > /dev/null 2>&1 &")
+    p_server = h1.popen(
+        [python, "-u", tg_script, "--mode", "server", "--port", "5001"],
+        stdout=open("/tmp/h1_server.log", "w"),
+        stderr=open("/tmp/h1_server_err.log", "w"),
+    )
+    bg_procs.append(("h1-server", p_server))
     time.sleep(1)
+
+    # Verify server started
+    if p_server.poll() is not None:
+        error(f"\033[1;31m[SIM] WARNING: Server on h1 exited immediately (rc={p_server.returncode}). Check /tmp/h1_server_err.log\033[0m\n")
 
     # Launch Script 2 (--mode normal) on benign hosts h2, h3, h5
     info("[SIM] Launching Script 2 (Normal Mode) on Benign Hosts h2, h3, h5...\n")
-    h2.cmd(f"{sys.executable} {tg_script} --mode normal --target {VICTIM_IP} --port 5001 --duration 300 --interval 10 --log /tmp/iperf_h2.log > /dev/null 2>&1 &")
-    h3.cmd(f"{sys.executable} {tg_script} --mode normal --target {VICTIM_IP} --port 5001 --duration 300 --interval 10 > /dev/null 2>&1 &")
-    h5.cmd(f"{sys.executable} {tg_script} --mode normal --target {VICTIM_IP} --port 5001 --duration 300 --interval 10 > /dev/null 2>&1 &")
+    for host, hname in [(h2, "h2"), (h3, "h3"), (h5, "h5")]:
+        p = host.popen(
+            [python, "-u", tg_script,
+             "--mode", "normal",
+             "--target", VICTIM_IP,
+             "--port", "5001",
+             "--duration", "300",
+             "--interval", "10",
+             "--log", f"/tmp/iperf_{hname}.log"],
+            stdout=open(f"/tmp/{hname}_normal.log", "w"),
+            stderr=open(f"/tmp/{hname}_normal_err.log", "w"),
+        )
+        bg_procs.append((f"{hname}-normal", p))
+
+    time.sleep(2)
+
+    # Verify benign traffic generators started
+    for name, proc in bg_procs:
+        if proc.poll() is not None:
+            error(f"\033[1;31m[SIM] WARNING: {name} exited immediately (rc={proc.returncode}). Check /tmp/*_err.log\033[0m\n")
 
     # Launch Script 1 (Real-Time Defense & Mitigation System) in the background
     info("[SIM] Launching Script 1 (Real-Time Defense & Mitigation System)...\n")
     defense_log = "/tmp/pluto_monitor.log"
     total_sim_duration = NORMAL_PHASE_S + ATTACK_PHASE_S + 5
     defense_cmd = [
-        sys.executable, def_script,
+        python, "-u", def_script,
         "--switch", ADS_SWITCH,
         "--ifaces", *ADS_IFACES,
         "--model", model_path,
@@ -188,7 +218,14 @@ def run_simulation(net, model_path: str, config_path: str):
         "--log", defense_log,
         "--duration", str(total_sim_duration)
     ]
-    defense_proc = subprocess.Popen(defense_cmd)
+    defense_env = os.environ.copy()
+    defense_env["PYTHONUNBUFFERED"] = "1"
+    defense_proc = subprocess.Popen(
+        defense_cmd,
+        env=defense_env,
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )
 
     info(f"\033[1;33m[SIM] Observing benign traffic for {NORMAL_PHASE_S} s ...\033[0m\n")
     time.sleep(NORMAL_PHASE_S)
@@ -201,7 +238,21 @@ def run_simulation(net, model_path: str, config_path: str):
 
     # Launch Script 2 (--mode attack) on attacker h7
     info("[SIM] Launching Script 2 (Attack Mode) on Attacker Host h7...\n")
-    h7.cmd(f"{sys.executable} {tg_script} --mode attack --target {VICTIM_IP} --duration {ATTACK_PHASE_S} --flows {ATTACK_FLOW_COUNT} --log /tmp/attacker.log > /dev/null 2>&1 &")
+    p_attack = h7.popen(
+        [python, "-u", tg_script,
+         "--mode", "attack",
+         "--target", VICTIM_IP,
+         "--duration", str(ATTACK_PHASE_S),
+         "--flows", str(ATTACK_FLOW_COUNT),
+         "--log", "/tmp/attacker.log"],
+        stdout=open("/tmp/h7_attack.log", "w"),
+        stderr=open("/tmp/h7_attack_err.log", "w"),
+    )
+    bg_procs.append(("h7-attack", p_attack))
+
+    time.sleep(2)
+    if p_attack.poll() is not None:
+        error(f"\033[1;31m[SIM] WARNING: Attack on h7 exited immediately (rc={p_attack.returncode}). Check /tmp/h7_attack_err.log\033[0m\n")
 
     info(f"\033[1;33m[SIM] Attack running in real time. Observing for {ATTACK_PHASE_S} s ...\033[0m\n")
     time.sleep(ATTACK_PHASE_S)
@@ -226,11 +277,15 @@ def run_simulation(net, model_path: str, config_path: str):
 
     # Cleanup background processes
     info("[SIM] Cleaning up host background processes...\n")
-    h7.cmd("kill -9 $(pgrep -f traffic_generator.py) 2>/dev/null")
-    h1.cmd("kill -9 $(pgrep -f iperf) 2>/dev/null")
-    h2.cmd("kill -9 $(pgrep -f iperf) 2>/dev/null")
-    h3.cmd("kill -9 $(pgrep -f iperf) 2>/dev/null")
-    h5.cmd("kill -9 $(pgrep -f iperf) 2>/dev/null")
+    for name, proc in bg_procs:
+        try:
+            proc.terminate()
+            proc.wait(timeout=3)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
 
 
 def main():

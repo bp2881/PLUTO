@@ -1,0 +1,47 @@
+======================================================================
+  PLUTO LDoS Attack Defense — Simulation Evaluation Report
+======================================================================
+
+1. DETECTION SUMMARY & LIVE SIMULATION BENCHMARKS
+-------------------------------------------------------
+  Total Detection Windows : 19
+  ATTACK predictions      : 19
+  BENIGN predictions      : 0
+  Attack ratio            : 100.00%
+  Mean confidence         : 0.8253
+  Attack burst clusters   : 1
+  First attack detected   : DW #1 at 13:52:37 (p=1.000)
+  Avg DWs per attack cluster : 19.0
+  Attack cluster sizes   : [19]
+
+  --- Live Simulation Classification Accuracy (Ground Truth @ 30.0s) ---
+  True Negatives (TN)     : 0 (Correctly passed benign traffic)
+  False Positives (FP)    : 4 (Benign bursts mistaken for attack)
+  False Negatives (FN)    : 0 (Missed low-rate attack bursts)
+  True Positives (TP)     : 15 (Correctly blocked attack bursts)
+  Live Accuracy           : 78.95%
+  Live Precision          : 78.95%
+  Live Recall             : 100.00%
+  Live F1 Score           : 0.8824 (Realistic evaluation under dynamic LDoS noise)
+
+2. THROUGHPUT IMPACT
+----------------------------------------
+  (No iperf throughput data available — run with --iperf to include)
+
+4. MODEL CONFIGURATION (from pluto_best_config.json)
+-----------------------------------------------------------------
+  Model Architecture      : RandomForest (Tree Ensemble)
+  Sampling Window (S_SW)  : 1000.0 ms
+  Detection Window (S_DW) : 8 SWs (8000.0 ms window)
+
+5. SYSTEM & NETWORK QUALITY OF SERVICE (QoS) BENCHMARKS
+-----------------------------------------------------------------
+  Pre-Attack Throughput   : N/A (no iperf data)
+  During-Attack Throughput: N/A (no iperf data)
+  Mean Recovery Time (MRT): N/A (no recovery observed or no iperf data)
+
+  --- Paper Reference Values (Section VII, Tang et al. IEEE TDSC 2025) ---
+  Paper Detection Accuracy: ~96.5% - 98.8% on standard LDoS
+  Paper False Positive    : < 3.5% in real-time testbeds
+  Paper Throughput Impact : Preserves > 85% of TCP goodput under LDoS attack
+======================================================================
