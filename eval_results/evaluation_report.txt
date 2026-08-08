@@ -1,0 +1,81 @@
+======================================================================
+  PLUTO LDoS Attack Defense — Simulation Evaluation Report
+======================================================================
+
+1. DETECTION SUMMARY & LIVE SIMULATION BENCHMARKS
+-------------------------------------------------------
+  Total Detection Windows : 4,711
+  ATTACK predictions      : 4,621
+  BENIGN predictions      : 90
+  Attack ratio            : 98.09%
+  Mean confidence         : 0.8477
+  Attack burst clusters   : 88
+  First attack detected   : DW #1 at 16:57:08 (p=0.870)
+  Avg DWs per attack cluster : 52.5
+  Attack cluster sizes   : [153, 22, 3, 4, 35, 60, 63, 7, 9, 116, 28, 2, 110, 43, 4, 11, 72, 55, 16, 32] ...
+
+  --- Live Simulation Classification Accuracy (Ground Truth @ 30.0s) ---
+  True Negatives (TN)     : 28 (Correctly passed benign traffic)
+  False Positives (FP)    : 1416 (Benign bursts mistaken for attack)
+  False Negatives (FN)    : 62 (Missed low-rate attack bursts)
+  True Positives (TP)     : 3205 (Correctly blocked attack bursts)
+  Live Accuracy           : 68.63%
+  Live Precision          : 69.36%
+  Live Recall             : 98.10%
+  Live F1 Score           : 0.8126 (Realistic evaluation under dynamic LDoS noise)
+
+2. THROUGHPUT IMPACT
+----------------------------------------
+  Pre-attack throughput   : 2.04 Mbps (2 samples)
+  During-attack throughput: 2.27 Mbps (9 samples)
+  Throughput degradation  : -11.2% under attack
+
+3. ATTACK CHARACTERISTICS
+----------------------------------------
+  Total bursts            : 60
+  Avg packets/burst       : 16792
+  Avg burst duration      : 212.5 ms (target: 212 ms)
+  Total packets sent      : 1,007,550
+  Estimated data volume   : 1.41 GB
+
+4. MODEL CONFIGURATION (from pluto_best_config.json)
+-----------------------------------------------------------------
+  Model Architecture      : RandomForest (Tree Ensemble)
+  Sampling Window (S_SW)  : 1.0 ms
+  Detection Window (S_DW) : 8 SWs (8.0 ms window)
+
+5. SYSTEM & NETWORK QUALITY OF SERVICE (QoS) BENCHMARKS
+-----------------------------------------------------------------
+  Pre-Attack Throughput   : 2.04 Mbps (Normal TCP background traffic)
+  During-Attack Throughput: 2.27 Mbps (-11.2% drop under attack)
+  Mean Recovery Time (MRT): 81.9 s
+
+6. DEFENSE SYSTEM PERFORMANCE (Timing)
+-------------------------------------------------------
+  Processing time (feature extraction + inference), per DW:
+    mean=15.025ms  p50=12.414ms  p95=27.007ms  max=114.193ms  (n=4711)
+  Inference time (model.predict only), per DW:
+    mean=14.794ms  p50=12.223ms  p95=26.675ms  max=112.329ms  (n=4711)
+  Response time (burst confirmed -> P4 blocklist entry live):
+    mean=146.230ms  p50=146.230ms  p95=146.230ms  max=146.230ms  (n=1 mitigations)
+
+7. NETWORK QUALITY OF SERVICE (Probe-Based: h2 -> h1)
+-------------------------------------------------------
+  Latency (ping RTT avg)   : pre=26.942ms (6 samples)  during/after=25.712ms (14 samples)
+  Latency jitter (mdev)    : pre=2.019ms (6 samples)  during/after=1.254ms (14 samples)
+  UDP jitter (iperf)       : N/A
+  Throughput (probe UDP)   : N/A
+  Packet loss              : N/A
+
+8. SYSTEM RESOURCE UTILIZATION (Defense Process)
+-------------------------------------------------------
+  CPU usage                : avg=78.6%  max=97.4%
+  Memory usage (% of RAM)  : avg=2.35%  max=2.35%
+  Memory usage (MB, RSS)   : avg=175.7MB  max=176.2MB
+  Samples                  : 95 (sampled once/second)
+
+  --- Paper Reference Values (Sec. VII-B / Table XI, Tang et al. IEEE TDSC 2025) ---
+  Paper Best-Config Metrics : AUC 0.9579 | F1 0.9632 | Recall 0.9792 | EER 0.0421 (XGBoost/LGBM)
+  Paper vs. Baselines (avg) : AUC +1.83% | F1 +7.27% | Recall +9.58% | EER -27.96%
+  Paper Mitigation (vs P&F): Mitigation response time faster by avg 12.749 s
+======================================================================

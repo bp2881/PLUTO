@@ -1,0 +1,9 @@
+{
+  "S_SW_ms": 1.0,
+  "S_DW": 8,
+  "model_name": "RandomForest",
+  "AUC": 1.0,
+  "F1": 0.8571428571428571,
+  "Recall": 0.75,
+  "EER": 0.0
+}
